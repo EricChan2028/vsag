@@ -48,7 +48,7 @@ Seeded comparison of `kmeans` and `balanced_kmeans`:
 
 ### Docs
 
-EN/ZH IVF docs: parameter table, how it works, complexity, work bound, measured clustering and search trade-offs, GPU note, FP16/BF16 input with the memory cost of a balanced Build. EN/ZH tool page, SUMMARY and tools README.
+Written for main's documentation rewrite (#3734): the EN/ZH IVF page has a short section on the trainer (what it balances, how it works, complexity, trade-offs, what to expect) and names it in the parameter table; the EN/ZH benchmark page, a Tier 3 subpage of "Automated Tuning and Evaluation", has the tool's options and the measured tables. `index_parameters.md`, `dense_search.md`, `docs/schemas/ivf.schema.json` and the generated `llms.txt` bundles list the new value; `tools/README.md` links the tool.
 
 ## Algorithm, Complexity and Trade-offs
 
@@ -112,13 +112,46 @@ Balancing plain k-means centroids afterwards costs 9.4% (SIFT) and 58% (GloVe) m
 - [x] `make lint` equivalent: `scripts/linters/run-clang-tidy-20.sh` over `src/` and `scripts/linters/check-struct-names.py`; no diagnostic in a file of this PR (details below)
 - [x] `make test`: `make test_parallel` with the options of CircleCI's `pull-request-check` (round 5 head; round 9's head, whose trainer this head keeps unchanged: every test case alone against main, see below)
 - [x] `make cov`, run tests, and collect coverage
-- [ ] Other: macOS arm64 ASan not re-run on this head (no macOS host, and fork Actions are off; it passed on round 5's head). Run on this head: AddressSanitizer + LeakSanitizer on the trainer, the IVF and bucket datacell unit tests and the IVF functional tests, check_format, clang-tidy, `node .github/scripts/check-docs.mjs`. Carried over from round 9, whose trainer this head keeps unchanged (round 12 fits the IVF integration around it to main's #3678, which the runs on this head cover): every test case alone against main (686889c), ThreadSanitizer and the Python wheel (native build) with pytest in a clean venv (921c56d, with round 9's production code)
+- [ ] Other: macOS arm64 ASan not re-run on this head (no macOS host, and fork Actions are off; it passed on round 5's head). Run on this head: AddressSanitizer + LeakSanitizer on the trainer, the IVF and bucket datacell unit tests and the IVF functional tests, check_format, clang-tidy, and main's documentation checks with their self-tests. Carried over from round 9, whose trainer this head keeps unchanged (round 12 fits the IVF integration around it to main's #3678, which the runs on this head cover): every test case alone against main (686889c), ThreadSanitizer and the Python wheel (native build) with pytest in a clean venv (921c56d, with round 9's production code)
 
 Test details (full logs kept locally):
 
 ```text
-Source: edb5fe5, the head of this PR, rebased on main 9b3c292.
-Base: main 9b3c292.
+Source: 27a73b0, the head of this PR, rebased on main 1ccb762.
+Base: main 1ccb762.
+Round 14 rebases round 13 onto main 1ccb762 (25 new commits). Main rewrote its documentation (#3734),
+and only docs conflicted: docs/docs/{en,zh}/src/SUMMARY.md and indexes/ivf.md, and tools/README.md.
+This PR's docs now follow the new style guide. The long section on balanced k-means in the IVF page is
+a short one (intuition, complexity, trade-offs, what to expect), the measured tables moved to the
+benchmark page, and the new JSON schema, parameter reference and llms.txt bundles list the value. Each
+commit that touched the docs writes them in the new structure, with the numbers it had measured.
+The changes to src/, tests/ and tools/ (without its README) are the same line by line as in round 13,
+commit by commit, and all 23 messages are the same (43 files, +5528 -23).
+Non-test source files main changed meanwhile: ivf_score_ordered_search.cpp (#3730, IVF's ranked-filter
+search), pyramid.cpp, simq.cpp, simq.h and hgraph_analyzer.cpp. This PR changes and calls none of them.
+
+Run on this head (Linux x86_64 with AVX2, no AVX-512; Ubuntu 22.04: GCC 13.4.0, CMake 3.22.1,
+clang-format and clang-tidy 20.1.8)
+  ./scripts/format/check_format.sh                       exit 0
+  AddressSanitizer + LeakSanitizer (make configure-asan)
+    unittests_impl "[BalancedKMeansCluster]"             169,999 assertions, 22 test cases, no report
+    unittests_algorithm, the IVF filters with "[IVFHalfInput]", "[ivf_training_rows]",
+      "[GNOIMIPartition]" and "[ivf]"                    216,245 assertions, 61 test cases, no report
+    unittests_datacell "[BucketDataCell],[IVFRowsBucket]" 1,581,709 assertions, 32 test cases, no report
+    functests "[ivf]~[daily]" --rng-seed 424242          1,022,559 assertions, 85 test cases, no report
+  This PR's five functional cases one by one with team_test_shards.py run-case: each passed.
+  clang-tidy 20.1.8 on the six changed non-test .cpp files of src/: 0 diagnostics
+  Main's documentation checks on Linux (Node 24.16.0; 34 C++ snippets compiled with clang++ 14):
+    check-docs, check-param-truth, check-doc-snippets, validate-doc-schemas and
+    generate-llms-txt --check exit 0; their five self-test files pass, 59 tests
+Carried over from round 9 (686889c; ThreadSanitizer and the wheel on 921c56d): every test case
+against main, the A/B with main, the reverse checks, coverage, ThreadSanitizer and the Python
+wheel. The trainer is round 9's code. macOS arm64 ASan: not run (no macOS host, and Actions are
+off on the fork).
+
+
+Round 13 head edb5fe5 (27a73b0 after the rebase above), rebased on main 9b3c292
+
 Round 13 rebases round 12 onto main 9b3c292 (2 new commits). Main's #3550 split
 tests/test_ivf.cpp by scenario, so this PR's five functional cases now sit in
 tests/index/ivf/test_ivf_training.cpp, next to main's e_means and kmedoids cases, and the
@@ -131,7 +164,7 @@ Main's #3709 packs RaBitQ 3+5 filter codes by SIMD lane inside RaBitQSplitDataCe
 buckets this PR trains keep their filter codes themselves, unpacked, and query them as such,
 so nothing they call behaves differently.
 
-Run on this head (Linux x86_64 with AVX2, no AVX-512; Ubuntu 22.04: GCC 13.4.0, CMake 3.22.1,
+Run on that head (Linux x86_64 with AVX2, no AVX-512; Ubuntu 22.04: GCC 13.4.0, CMake 3.22.1,
 clang-format and clang-tidy 20.1.8)
   ./scripts/format/check_format.sh                       exit 0
   AddressSanitizer + LeakSanitizer (make configure-asan)
@@ -558,7 +591,7 @@ Lint
 
 - [ ] No docs update needed
 - [x] Updated docs:
-  - [x] Other: `docs/docs/{en,zh}/src/indexes/ivf.md`, `docs/docs/{en,zh}/src/resources/cluster_benchmark.md`, `docs/docs/{en,zh}/src/SUMMARY.md`, `tools/README.md`
+  - [x] Other: `docs/docs/{en,zh}/src/`: `indexes/ivf.md`, `resources/cluster_benchmark.md`, `resources/index_parameters.md`, `scenarios/dense_search.md`, `tuning/autotune_and_eval.md`, `SUMMARY.md`; `docs/schemas/ivf.schema.json`, `docs/landing/llms*.txt`, `tools/README.md`
 
 ## Risk and Rollback
 
@@ -588,7 +621,7 @@ Lint
 
 - Unit tests compare the auction with the exact optimum (Hungarian algorithm on expanded seats) under L2, IP and cosine, and check exact sizes on divisible, not-divisible, skewed and duplicated data, `k == 1`, `k == n`, every invalid argument, a non-increasing loss, bit-identical results on 1 and 8 threads, an allocation peak below a tenth of an `n x k` float matrix, and the two-level, stop and fallback paths, forced through a test-only budget hook.
 - IVF parameter, compatibility and partition tests, and functional tests through the public API (L2/IP/cosine x fp32/sq8 x sampled/unsampled training, serialization round trip, unknown trainer rejected).
-- Whole suites: on round 5's head, `make test_parallel` (1975 test cases) and a macOS arm64 ASan build with the new tests on it; on round 9's head (rebased on main b25bcbc; round 10 is the same PR code on main 4224994), every test case run alone against main (2264 test cases), ThreadSanitizer, the Python wheel in a clean environment, AddressSanitizer on the trainer and IVF tests, and 99.12% coverage of the added lines; on round 10's head, AddressSanitizer again on the trainer and the IVF unit and functional tests, and on round 11's head (main ac2a8b2) with main's `kmedoids` cases and the bucket datacell tests as well; on round 12's head (main ab6c28e), the same again, with main's #3678 partition cases and the new datacell test; on round 13's head (main 9b3c292), the same once more, with the functional cases in main's new test files.
+- Whole suites: on round 5's head, `make test_parallel` (1975 test cases) and a macOS arm64 ASan build with the new tests on it; on round 9's head (rebased on main b25bcbc; round 10 is the same PR code on main 4224994), every test case run alone against main (2264 test cases), ThreadSanitizer, the Python wheel in a clean environment, AddressSanitizer on the trainer and IVF tests, and 99.12% coverage of the added lines; on round 10's head, AddressSanitizer again on the trainer and the IVF unit and functional tests, and on round 11's head (main ac2a8b2) with main's `kmedoids` cases and the bucket datacell tests as well; on round 12's head (main ab6c28e), the same again, with main's #3678 partition cases and the new datacell test; on round 13's head (main 9b3c292), the same once more, with the functional cases in main's new test files; and on round 14's head (main 1ccb762) the same again.
 - Every number in the docs and in this PR comes from a seeded build of 55b8035 with the command shown (the last commit, a five-line fix, leaves the mean cost of the IVF assignments unchanged; see the fifth review below); QPS was re-measured pinned to one NUMA node, in both trainer orders, after a first unpinned run gave numbers that did not match the distance counts. One round was thrown away because other jobs on the machine moved an IVF build by 8%; the numbers here come from a shared machine with about 90% of its CPU idle, and QPS is the median of three runs.
 - Environment failures were not waved through: on storage that rejects 1 KiB O_DIRECT reads the failing upstream tests were rebuilt and rerun on the base commit and failed in the same assertions, and the suites were then run on storage that accepts those reads, where nothing fails.
 
@@ -611,3 +644,4 @@ Lint
 - *Rebase onto main ac2a8b2*: main's `kmedoids` trainer (#3527) changed the trainer enum, the parsing, `ToJson`, the GNO-IMI and compatibility checks, the partition training and the IVF parameter tables next to this PR's first commit, the only one that conflicted. Both trainers are kept as main intends: balanced k-means moves to enum value 4 (never stored), unknown names are refused after `kmedoids` is parsed and the message lists it, and a test checks that `balanced_kmeans` and `kmedoids` indexes are incompatible both ways, as main's check requires. The other 21 commits applied unchanged; main's 60 new commits were read for anything this PR changes or calls, and AddressSanitizer ran the trainer, the IVF and bucket datacell unit tests and the IVF functional tests, main's `kmedoids` cases included, with clang-format and clang-tidy.
 - *Rebase onto main ab6c28e*: main's #3678 split the IVF partition into training, routing and residual components. The agent read the new components before resolving anything and plugged in there instead of re-creating its old hooks: the trainer joins `TrainFlatCentroids`, a `TrainingCapabilities` field replaces its own virtual, and the datacells use this PR's residual rows only for that capability, so the other trainers run main's residual code again; outside its new files, the PR now changes seven existing lines of main. The 22 existing commits kept their messages; the change is one more commit. A new test checks both residual paths with the capability on and off, and reading the IVF docs again found a sentence round 11 had missed: `kmedoids` is the one trainer the compatibility check compares. AddressSanitizer ran the trainer, the IVF and bucket datacell unit tests and the IVF functional tests, with clang-format and clang-tidy.
 - *Rebase onto main 9b3c292*: main's #3550 split the functional test file that five of this PR's commits append to. Each of those commits now adds its cases to `tests/index/ivf/test_ivf_training.cpp`, so the history never touches the removed file, and everything else in the PR is unchanged line by line. Because IVF cases draw their sizes from the seed, totals of two runs cannot show that a move lost nothing; the agent compiled round 12's test file against the new library and compared the five cases one by one with the same seed instead. Main's #3709 changes the RaBitQ datacell that the split buckets use, so every call they make into it was read, and AddressSanitizer ran all four test groups again.
+- *Rebase onto main 1ccb762*: main rewrote its documentation and added checks for it (a style guide, JSON schemas, parameter truth, compiled snippets, `llms.txt` bundles). The agent read the guide and rewrote this PR's docs for it instead of merging the old text: the IVF page's section went from about 170 to 45 lines, and the measured tables moved to the benchmark page. A script moved the tables commit by commit, so each commit keeps the numbers it had measured. A comparison of every commit shows the code and tests unchanged. One of main's commits (#3730) changed an IVF search file; it was read, and the tests were run again on the new head instead of being carried over.
