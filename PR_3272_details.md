@@ -19,9 +19,9 @@ New tool `tools/profile_dataset/` (`profile_dataset`), built with the other tool
   - sample (explicit seed, Floyd sampling, recorded method and sizes): pairwise and exact k-NN distance distributions (queries searched in the **full** split), near duplicates, isolated rows, LID (MLE) and TwoNN intrinsic dimensionality, relative contrast, hubness, anisotropy, PCA spectrum, k-means balance and silhouette, 2-D projection, and a simulation of VSAG's fp16/bf16/sq8/sq4/sq8_uniform/sq4_uniform quantizers (recall@k, reconstruction error);
   - query-vs-base shift, ground-truth consistency (recomputed neighbors, also label-filtered as `knn_filter` expects, distance convention), label/filter selectivity, `eval_performance` compatibility notes, and rule-based observations citing their report keys.
 - **Self-contained HTML report**: inline CSS/SVG/JS, a CSP that blocks all network requests and lets only the page's own script (pinned by hash) run, dense- and sparse-specific charts; every chart shows its metric key, definition, and full-split `N` or sample `n` with the seed.
-- **Optional, provider-neutral AI interpretation** (`openai`-compatible and `anthropic` adapters): off by default, enabled only by CLI options or env vars; the request is an allow-listed set of aggregate metrics (no vectors, row ids, projections, term ids, label values or paths); API keys come only from an environment variable and are redacted everywhere; provider responses are capped at 1 MiB while they arrive and every attempt has a wall-clock limit; replies are validated (schema, evidence keys must exist in the request, hypotheses only, no guarantee/optimality claims); failures leave the deterministic reports intact with a warning (`--ai-required` exits 3).
-- **Tests** (`profile_dataset_test`, 73 cases / 119k assertions), wired into the community and team CI next to the other tool tests, including the test counts of the PR CI Gate (`tests/scripts/test_team_workflow.py` updated accordingly).
-- **Docs** (EN/ZH): user guide `docs/docs/{en,zh}/src/resources/profile_dataset.md`, technical report `docs/docs/{en,zh}/src/resources/profile_dataset_design.md`, navigation, `tools/README.md`, tool READMEs pointing to the canonical pages.
+- **Optional, provider-neutral AI interpretation** (`openai`-compatible and `anthropic` adapters): off by default, enabled only by CLI options or env vars; the request is an allow-listed set of aggregate metrics (no vectors, row ids, projections, term ids, label values or paths); API keys come only from an environment variable and are redacted everywhere; provider responses are capped at 1 MiB while they arrive and every attempt has a wall-clock limit; replies are validated (schema, evidence keys must exist in the request, hypotheses only, no guarantee/optimality claims); failures leave the deterministic reports intact with a warning (`--ai-required` exits 3). Requests set no sampling parameters, and OpenAI and Azure OpenAI get `max_completion_tokens`, as the providers' current documentation requires.
+- **Tests** (`profile_dataset_test`, 77 cases / 119k assertions), wired into the community and team CI next to the other tool tests, including the test counts of the PR CI Gate (`tests/scripts/test_team_workflow.py` updated accordingly).
+- **Docs** (EN/ZH): user guide `docs/docs/{en,zh}/src/tuning/profile_dataset.md` (Part 3), technical report `docs/docs/{en,zh}/src/development/profile_dataset_design.md` (Part 5), navigation, `docs/README.md`, the generated `docs/landing/llms.txt` and `llms-core.txt`, `tools/README.md`, tool READMEs pointing to the canonical pages. The pages follow `docs/agents/docs-style-guide.md`.
 - `tools/profile_dataset/validate_profile.py` (independent NumPy re-implementation of the sampled metrics) and `tools/profile_dataset/validate_quantization.py` (the simulated quantizers against pyvsag's `brute_force` index): optional cross-checks, not used by CI.
 
 ### Acceptance criteria
@@ -35,13 +35,13 @@ New tool `tools/profile_dataset/` (`profile_dataset`), built with the other tool
 | 5 | With AI disabled, everything works without network access | AI is `none` by default; the deterministic path never opens a socket |
 | 6 | Mock AI: no raw vectors/credentials in request, evidence on every recommendation, malformed replies handled | `Requests carry no vectors or credentials...`, `Replies are validated...`, end-to-end test against a local mock provider (canary row, key only in the header) |
 | 7 | With the provider unavailable, reports are still generated with a clear warning | reports are written before the AI request; tests for unreachable provider, HTTP 401/429/503, malformed envelopes, and the end-to-end run with the provider stopped |
-| 8 | Unit and integration tests; repo checks pass; clang-format | 73 Catch2 cases, clean under ASan, UBSan (fatal) and LSan with GCC 13 in the VSAG CI image and in WSL, and with GCC 11 on a plain Ubuntu host; `clang-format-20` applied and `clang-tidy-20` with the repo `.clang-tidy` reports 0 findings on all new sources (version 20 as requested on the issue); `node .github/scripts/check-docs.mjs` passes |
+| 8 | Unit and integration tests; repo checks pass; clang-format | 77 Catch2 cases, clean under ASan, UBSan (fatal) and LSan with GCC 13 in WSL; earlier rounds also passed with GCC 13 in the VSAG CI image and with GCC 11 on a plain Ubuntu host; `clang-format-20` applied and `clang-tidy-20` with the repo `.clang-tidy` reports 0 findings in the new files (version 20 as requested on the issue); `node .github/scripts/check-docs.mjs` passes |
 | 9 | EN/ZH docs: install, metric definitions, privacy, offline and AI examples, reproducible HDF5 example | `profile_dataset.md` (EN/ZH) with an ann-benchmarks example; technical report (EN/ZH) |
 
 ## Test Evidence
 
 - [x] `make fmt` (clang-format 20.1.8)
-- [x] `make lint` equivalent for the new sources: `clang-tidy-20 -p build-asan` with the repository `.clang-tidy` reports 0 findings
+- [x] `make lint` equivalent for the new sources: `clang-tidy-20 -p build-asan` with the repository `.clang-tidy` reports 0 findings in the 20 source files (`make lint` itself covers neither test files nor `tools/`)
 - [ ] `make test` (the full unit/functional suites were not rerun; this change adds a separate tool and touches no library code). The TSan, macOS and wheel jobs of the upstream CI were not run either: they cannot run on the Linux server used here, and the fork's GitHub Actions are disabled. The tool's test binary is wired into the upstream ASan jobs.
 - [ ] `make cov` (the C++ coverage metric covers `src/` and `include/`, which this change does not touch)
 - [x] Other (described below)
@@ -49,32 +49,39 @@ New tool `tools/profile_dataset/` (`profile_dataset`), built with the other tool
 Test details:
 
 ```text
-# Head of this branch (b23aa366, on main 9b3c2927), in WSL Ubuntu 22.04 (the servers used before
+# Head of this branch (a5f157c0, on main 1ccb7628), in WSL Ubuntu 22.04 (the servers used before
 # were no longer available): GCC 13.4, CMAKE_BUILD_TYPE=Sanitize (ASan + UBSan)
 $ UBSAN_OPTIONS=halt_on_error=1 ./build-asan/tools/profile_dataset/profile_dataset_test -d yes   # LSAN_OPTIONS as in CI
-All tests passed (119048 assertions in 73 test cases)
+All tests passed (119127 assertions in 77 test cases)
 # Before the rebase onto 1a6fc077, the suite also passed with GCC 11.4 on a plain Ubuntu host, and
 # the fifth review round passed it in the VSAG CI image (vsaglib/vsag:ci-main-openblas, GCC 13.4).
 
 $ clang-format-20 --dry-run --Werror tools/profile_dataset/*.cpp tools/profile_dataset/*.h
 (0 findings)
 $ clang-tidy-20 -p build-asan tools/profile_dataset/*.cpp      # repository .clang-tidy
-24 files, 0 findings
+24 files, 0 findings in them
+# For each of the 4 test files it also reports EnumCastOutOfRange once, inside Catch2's own header:
+# the CHECK_FALSE macro combines two flags of an enum.
 
 $ python3 -m unittest tests/scripts/test_team_workflow.py
-Ran 25 tests ... OK   # on this branch rebased onto main 9b3c2927
+Ran 25 tests ... OK   # on this branch rebased onto main 1ccb7628
 # The other 13 tests/scripts suites that read pr-ci-community.yml or pr-ci-team.yml pass on the
 # same head (test_workflow_entries.py: 37 tests), and so do test_pr_test_counts.py,
-# test_team_test_shards.py (53 tests) and the three node --test suites of the PR CI workflows
-# (100 tests). actionlint 1.7.7 reports the same four findings for the two PR workflows as on
+# test_team_test_shards.py (55 tests) and the three node --test suites of the PR CI workflows
+# (108 tests). test_team_mixed.py, which this pull request does not change, fails now and then on
+# this machine, in 3 of 6 runs here and in 5 of 6 on unchanged main: it orders events by the wall
+# clock, which steps back by seconds in this WSL instance.
+# actionlint 1.7.7 reports the same four findings for the two PR workflows as on
 # main, none in the lines this pull request adds.
-# scripts/ci/pr_test_counts.py parse-logs reads the tool's -d yes output as 73 passed, 0 skipped,
+# scripts/ci/pr_test_counts.py parse-logs reads the tool's -d yes output as 77 passed, 0 skipped,
 # 0 failed.
 # Tool-inventory preflight of pr-ci-team.yml, run with the real binary: the default listing and
-# the '~[daily]~[nightly_matrix]' listing are identical (73 test cases).
+# the '~[daily]~[nightly_matrix]' listing are identical (77 test cases).
 
 $ node .github/scripts/check-docs.mjs
-Documentation structure, local links, anchors, and repository paths are valid.
+Documentation structure, full-tree metadata and style rules, local links, anchors, repository paths, redirects, JSON Schemas, C++ parameter-truth parity, doc snippets, and llms.txt bundles are valid.
+$ node --test .github/scripts/*.test.mjs   # the self-tests of the documentation checks
+59 tests, 59 pass
 
 # Independent NumPy reference (re-implements the sampling, recomputes metrics)
 $ python3 tools/profile_dataset/validate_profile.py <data.hdf5> <report.json>
@@ -115,7 +122,7 @@ Public ann-benchmarks datasets, default options, GCC 13 release build in the VSA
   - [ ] `README.md`
   - [ ] `DEVELOPMENT.md`
   - [ ] `CONTRIBUTING.md`
-  - [x] Other: `docs/docs/{en,zh}/src/resources/profile_dataset.md`, `docs/docs/{en,zh}/src/resources/profile_dataset_design.md`, `docs/docs/{en,zh}/src/SUMMARY.md`, `tools/README.md`, `tools/profile_dataset/README.md`, `tools/profile_dataset/README_zh.md`
+  - [x] Other: `docs/docs/{en,zh}/src/tuning/profile_dataset.md`, `docs/docs/{en,zh}/src/development/profile_dataset_design.md`, `docs/docs/{en,zh}/src/SUMMARY.md`, `docs/README.md`, `docs/landing/llms.txt`, `docs/landing/llms-core.txt`, `tools/README.md`, `tools/profile_dataset/README.md`, `tools/profile_dataset/README_zh.md`
 
 ## Risk and Rollback
 
@@ -124,7 +131,7 @@ Public ann-benchmarks datasets, default options, GCC 13 release build in the VSA
 
 ## Technical report and demo
 
-- Technical report (metric selection, sampling design, privacy boundaries, AI prompt/response schema, validation, limitations): `docs/docs/en/src/resources/profile_dataset_design.md` (Chinese: `docs/docs/zh/src/resources/profile_dataset_design.md`).
+- Technical report (metric selection, sampling design, privacy boundaries, AI prompt/response schema, validation, limitations): `docs/docs/en/src/development/profile_dataset_design.md` (Chinese: `docs/docs/zh/src/development/profile_dataset_design.md`).
 - Reproduce:
   ```bash
   VSAG_ENABLE_TOOLS=ON make release
@@ -144,7 +151,7 @@ Public ann-benchmarks datasets, default options, GCC 13 release build in the VSA
 **How AI was used.** It helped me understand the task and the relevant parts of VSAG (the HDF5 dataset format, metric semantics, the scalar-quantizer training rules, SINDI pruning, the CI and contribution rules), and it drafted the implementation, tests, documentation and this description. It also ran the builds, tests, benchmarks and validation scripts. I set the goals, made the decisions on scope, attribution and publication, reviewed the changes and the generated reports, and take responsibility for the submission (DCO sign-off).
 
 **How the output was verified.**
-- 73 Catch2 test cases (unit, integration, failure injection, a mock AI provider), clean under AddressSanitizer, UndefinedBehaviorSanitizer (made fatal) and LeakSanitizer in the VSAG CI image and in WSL (GCC 13) and on a plain Ubuntu host (GCC 11); `clang-format-20`; `clang-tidy-20` with the repository `.clang-tidy` (0 findings); `check-docs.mjs`; the CI workflow self-tests.
+- 77 Catch2 test cases (unit, integration, failure injection, a mock AI provider), clean under AddressSanitizer, UndefinedBehaviorSanitizer (made fatal) and LeakSanitizer in WSL (GCC 13), and in earlier rounds also in the VSAG CI image (GCC 13) and on a plain Ubuntu host (GCC 11); `clang-format-20`; `clang-tidy-20` with the repository `.clang-tidy` (0 findings in the tool's files); `check-docs.mjs`; the CI workflow self-tests.
 - An independent NumPy re-implementation (`tools/profile_dataset/validate_profile.py`) that reproduces the sampled rows and recomputes the metrics: all checks pass on the fixture, Fashion-MNIST, SIFT1M and GloVe-100.
 - Identical determinism digests across thread counts and I/O chunk sizes.
 - The quantizer and SINDI rules were compared line by line with the VSAG sources, and the HTML reports were reviewed visually in a browser.
@@ -160,6 +167,8 @@ Public ann-benchmarks datasets, default options, GCC 13 release build in the VSA
 - After main changed the PR test filter to `~[daily]~[nightly_matrix]` (#3511), the branch was rebased onto 215d7690. The conflicts in `.github/workflows/pr-ci-community.yml`, `.github/workflows/pr-ci-team.yml` and `tests/scripts/test_team_workflow.py` were resolved by taking main's version and adding the tool's test binary back; the commits are otherwise unchanged.
 - vsag-lgtm's review of the ninth commit found three issues in the HTTP transport (one warning, two suggestions), all fixed with regression tests in a tenth commit: an IPv6 literal with a port kept the whole authority as its host and fell back to the default port; ports were read leniently and one parse failure left the error empty; and a proxy variable that could not be parsed was skipped, so the request went out directly. Each related change closes a gap behind one of these issues and has its own test. The endpoint check of the options and the transport parsed URLs differently, which also let an upper-case scheme and an empty host behind a port through, so both now share one parser, and the endpoint is checked with the other options, before any profiling. `NO_PROXY` compares IPv6 addresses without brackets. `https://` and SOCKS proxy URLs, which the transport cannot use, are reported like malformed ones, and a proxy password may contain `@`. These configuration errors are not retried. Tests make up almost half of the added lines.
 - When main moved on again, the branch was rebased onto 66b200bd. The only conflict was in `.github/workflows/pr-ci-community.yml`, where main #3675 now writes the output of each tool test to `./log/<name>.log` and counts it in "Record X86 unittest counts" for the PR CI Gate. The tool test follows the same pattern: its output goes to `./log/profile_dataset_test.log`, which is passed as a third `--catch2-log` (`--expected-catch2-runs 3`), so the Gate counts its 73 test cases. The commits are otherwise unchanged. The branch was later rebased onto 9b3c2927 without conflicts and with the same added and removed lines.
+- Main then reorganized the documentation and added a style guide with checks. The branch was rebased onto 1ccb7628; the conflicts were in the two `SUMMARY.md` files and in `tools/README.md`, and the tool's lines were kept. An eleventh commit replaces references to documentation pages that main removed, one of them in a report message, and adds a test for that message's rule. A twelfth commit moves the two pages into the new structure and rewrites the user guide for callers. The option defaults and the report keys that the guide names were compared with the output of the built program (31 options, 57 keys). This also showed that `--help` and `--version` printed their text but ended with an error and exit code 1; a fourteenth commit fixes that, with a test.
+- While the example models in the guide were being updated, the providers' documentation showed that both AI adapters sent `temperature`, which current Claude models answer with HTTP 400. A thirteenth commit removes it, sends `max_completion_tokens` to OpenAI and Azure OpenAI, whose reasoning models reject `max_tokens`, raises the default output and time limits for models that think before they answer, and reports cut-off replies and refusals as such. Two tests cover this. The basis is the providers' documentation: as before, only mock providers and dry runs were used, and no real API was called.
 
 **Suggestions rejected or revised.**
 - Linking `libvsag` for the version string: rejected, because its static initializer prints a banner to stdout and adds a runtime dependency. The generated `src/version.h` is used instead.
